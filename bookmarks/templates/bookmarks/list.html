@@ -1,0 +1,59 @@
+{% extends "bookmarks/base.html" %}
+{% block title %}Bookmarks{% endblock %}
+{% block content %}
+
+<form method="get" style="margin-bottom:12px;">
+    <input type="text" name="q" value="{{ query }}" placeholder="Search title, description, URL...">
+    {% if tag_name %}<input type="hidden" name="tag" value="{{ tag_name }}">{% endif %}
+    {% if collection_name %}<input type="hidden" name="collection" value="{{ collection_name }}">{% endif %}
+    <input type="hidden" name="filter" value="{{ filter_name }}">
+</form>
+
+<div class="filters">
+    <a href="?filter=unread" class="{% if filter_name == 'unread' %}active{% endif %}">Unread</a>
+    <a href="?filter=all" class="{% if filter_name == 'all' %}active{% endif %}">All</a>
+    <a href="?filter=read" class="{% if filter_name == 'read' %}active{% endif %}">Read</a>
+    <a href="?filter=favorites" class="{% if filter_name == 'favorites' %}active{% endif %}">★ Favorites</a>
+    <a href="?filter=archived" class="{% if filter_name == 'archived' %}active{% endif %}">Archived</a>
+</div>
+
+{% if tags %}
+<div class="filters">
+    {% for tag in tags %}
+        <a href="?filter={{ filter_name }}&amp;tag={{ tag.name }}" class="{% if tag_name == tag.name %}active{% endif %}">#{{ tag.name }}</a>
+    {% endfor %}
+</div>
+{% endif %}
+
+{% if collections %}
+<div class="filters">
+    {% for c in collections %}
+        <a href="?filter={{ filter_name }}&amp;collection={{ c.name }}" class="{% if collection_name == c.name %}active{% endif %}">📁 {{ c.name }}</a>
+    {% endfor %}
+</div>
+{% endif %}
+
+{% if is_empty %}
+    <div class="empty-state">No bookmarks match this view. Try a different filter or <a href="{% url 'add_bookmark' %}">add one</a>.</div>
+{% endif %}
+
+{% for b in bookmarks %}
+<div class="card">
+    <p class="bookmark-title">
+        {% if b.favicon_url %}<img class="favicon" src="{{ b.favicon_url }}" alt="">{% endif %}
+        <a href="{{ b.url }}" target="_blank" rel="noopener">{{ b.display_title }}</a>
+        {% if b.is_favorite %}<span class="star">★</span>{% endif %}
+    </p>
+    <p class="bookmark-meta">{{ b.url }} · {{ b.created_at|date:"Y-m-d H:i" }}{% if b.collection %} · 📁 {{ b.collection.name }}{% endif %}</p>
+    {% if b.description %}<p class="bookmark-desc">{{ b.description|truncatechars:220 }}</p>{% endif %}
+    {% for tag in b.tags.all %}<span class="chip">#{{ tag.name }}</span>{% endfor %}
+    <div class="actions" style="margin-top:10px;">
+        <a class="btn" href="{% url 'bookmark_detail' b.pk %}">Details</a>
+        <form method="post" action="{% url 'toggle_read' b.pk %}">{% csrf_token %}<button type="submit">{% if b.is_read %}Mark unread{% else %}Mark read{% endif %}</button></form>
+        <form method="post" action="{% url 'toggle_favorite' b.pk %}">{% csrf_token %}<button type="submit">{% if b.is_favorite %}Unstar{% else %}★ Star{% endif %}</button></form>
+        <form method="post" action="{% url 'toggle_archive' b.pk %}">{% csrf_token %}<button type="submit">{% if b.is_archived %}Unarchive{% else %}Archive{% endif %}</button></form>
+    </div>
+</div>
+{% endfor %}
+
+{% endblock %}

@@ -1,0 +1,16 @@
+services:
+  web:
+    image: ${IMAGE_NAME:-ghcr.io/kraisit74/github-spec-kit-demo}:${IMAGE_TAG:-latest}
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${HOST_PORT:-8011}:8000"
+    environment:
+      DJANGO_SECRET_KEY: ${DJANGO_SECRET_KEY}
+      DJANGO_DEBUG: ${DJANGO_DEBUG:-false}
+      DJANGO_ALLOWED_HOSTS: ${DJANGO_ALLOWED_HOSTS}
+      DJANGO_DB_PATH: /app/data/db.sqlite3
+      OWNER_USERNAME: ${OWNER_USERNAME:-}
+      OWNER_PASSWORD: ${OWNER_PASSWORD:-}
+      OWNER_EMAIL: ${OWNER_EMAIL:-}
+    volumes:
+      - ./data:/app/data

@@ -1,0 +1,360 @@
+name: DevSecOps CI/CD Pipeline
+
+# Ported from kraisit74/django-devsecops-demo (same 8-stage shift-left design).
+# Re-pointed at this repo's image/VPS targets; pinned Action SHAs re-verified
+# against the GitHub API at write time (2026-12-04), not copied from the
+# other repo's file — see the trivy-action comment below for why that matters.
+
+on:
+  push:
+    branches: ["main"]
+  pull_request:
+    branches: ["main"]
+
+permissions:
+  contents: read
+  security-events: write   # needed to upload SARIF results to the Security tab
+  packages: write          # needed to push the scanned image to ghcr.io
+
+env:
+  PYTHON_VERSION: "3.12"
+  IMAGE_NAME: github-spec-kit-demo
+  REGISTRY: ghcr.io
+
+jobs:
+
+  # ---------------------------------------------------------------------
+  # 1) LINT & FORMAT
+  # ---------------------------------------------------------------------
+  lint:
+    name: Lint (flake8 + black)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: pip
+      - run: pip install -r requirements.txt -r requirements-dev.txt
+      - name: flake8
+        run: flake8 .
+      - name: black --check
+        run: black --check .
+
+  # ---------------------------------------------------------------------
+  # 2) UNIT TESTS + COVERAGE
+  # ---------------------------------------------------------------------
+  test:
+    name: Unit tests (pytest)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: pip
+      - run: pip install -r requirements.txt -r requirements-dev.txt
+      - name: Run pytest (21 tests across 4 user stories)
+        env:
+          DJANGO_SECRET_KEY: ci-test-key-not-a-secret
+          DJANGO_DEBUG: "true"
+        run: pytest -v
+
+  # ---------------------------------------------------------------------
+  # 3) SAST — Bandit
+  # ---------------------------------------------------------------------
+  sast:
+    name: SAST (Bandit)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+      - run: pip install bandit
+      - name: Bandit scan
+        run: bandit -r . -x ./.venv,./migrations -f txt -o bandit-report.txt
+        continue-on-error: true
+      - name: Upload Bandit report
+        uses: actions/upload-artifact@v4
+        with:
+          name: bandit-report
+          path: bandit-report.txt
+
+  # ---------------------------------------------------------------------
+  # 4) DEPENDENCY SCAN — pip-audit
+  # ---------------------------------------------------------------------
+  dependency-scan:
+    name: Dependency scan (pip-audit)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+      - run: pip install pip-audit
+      - name: pip-audit
+        run: pip-audit -r requirements.txt -f json -o pip-audit-report.json
+        continue-on-error: true
+      - name: Upload dependency report
+        uses: actions/upload-artifact@v4
+        with:
+          name: pip-audit-report
+          path: pip-audit-report.json
+
+  # ---------------------------------------------------------------------
+  # 5) SECRET SCAN — Gitleaks
+  # ---------------------------------------------------------------------
+  secret-scan:
+    name: Secret scan (Gitleaks)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Gitleaks
+        uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  # ---------------------------------------------------------------------
+  # 6) BUILD
+  # ---------------------------------------------------------------------
+  build:
+    name: Build Docker image
+    needs: [lint, test, sast, dependency-scan, secret-scan]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - name: Build image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: false
+          tags: ${{ env.IMAGE_NAME }}:${{ github.sha }}
+          outputs: type=docker,dest=/tmp/image.tar
+      - name: Upload image artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: docker-image
+          path: /tmp/image.tar
+
+  # ---------------------------------------------------------------------
+  # 7) CONTAINER IMAGE SCAN — Trivy
+  # ---------------------------------------------------------------------
+  container-scan:
+    name: Container scan (Trivy)
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: docker-image
+          path: /tmp
+      - name: Load image
+        run: docker load --input /tmp/image.tar
+      # Pinned by commit SHA, re-verified against the GitHub API on
+      # 2026-12-04 (NOT copied from django-devsecops-demo's file — that
+      # repo's pin for this same v0.36.0 TAG resolved to a different SHA
+      # than this one when checked today, live confirmation that tags are
+      # mutable and must be re-verified per use, not reused across repos).
+      - name: Trivy scan
+        uses: aquasecurity/trivy-action@a9c7b0f06e461e9d4b4d1711f154ee024b8d7ab8 # v0.36.0 (verified 2026-12-04)
+        with:
+          image-ref: ${{ env.IMAGE_NAME }}:${{ github.sha }}
+          format: sarif
+          output: trivy-results.sarif
+          severity: CRITICAL,HIGH
+          exit-code: "0"
+      - name: Upload SARIF as artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: trivy-sarif
+          path: trivy-results.sarif
+      - name: Upload Trivy results to Security tab
+        uses: github/codeql-action/upload-sarif@v3
+        continue-on-error: true
+        with:
+          sarif_file: trivy-results.sarif
+
+  # ---------------------------------------------------------------------
+  # 8) SBOM — Syft
+  # ---------------------------------------------------------------------
+  sbom:
+    name: Generate SBOM (Syft)
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: docker-image
+          path: /tmp
+      - run: docker load --input /tmp/image.tar
+      - name: Generate SBOM
+        uses: anchore/sbom-action@v0
+        with:
+          image: ${{ env.IMAGE_NAME }}:${{ github.sha }}
+          format: cyclonedx-json
+          output-file: sbom.json
+      - name: Upload SBOM artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: sbom
+          path: sbom.json
+
+  # ---------------------------------------------------------------------
+  # 9) PUSH IMAGE — build once, promote same artifact
+  # ---------------------------------------------------------------------
+  push-image:
+    name: Push image to ghcr.io
+    needs: [container-scan, sbom]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: docker-image
+          path: /tmp
+      - run: docker load --input /tmp/image.tar
+      - name: Log in to ghcr.io
+        uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3.7.0 (verified 2026-12-04)
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Tag and push
+        run: |
+          IMAGE="${{ env.REGISTRY }}/${{ github.repository }}"
+          docker tag ${{ env.IMAGE_NAME }}:${{ github.sha }} "$IMAGE:${{ github.sha }}"
+          docker tag ${{ env.IMAGE_NAME }}:${{ github.sha }} "$IMAGE:latest"
+          docker push "$IMAGE:${{ github.sha }}"
+          docker push "$IMAGE:latest"
+
+  # ---------------------------------------------------------------------
+  # 10-12) DEPLOY PROMOTION CHAIN (dev -> uat -> prod)
+  #    Same Hostinger VPS as django-devsecops-demo, NEW non-colliding
+  #    directory (/opt/github-spec-kit-demo/<env>), port (8011/8012/8013),
+  #    and subdomain (bookmarks-<env>.vittinanon.io).
+  # ---------------------------------------------------------------------
+  deploy-dev:
+    name: Deploy (dev)
+    needs: push-image
+    environment: dev
+    runs-on: ubuntu-latest
+    env:
+      TARGET: dev
+      PORT: 8011
+      DEBUG: "true"
+    steps:
+      - name: Deploy over SSH
+        env:
+          SSH_HOST: ${{ secrets.SSH_HOST }}
+          SSH_USER: ${{ secrets.SSH_USER }}
+          SSH_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
+          DJANGO_SECRET_KEY: ${{ secrets.DJANGO_SECRET_KEY }}
+          OWNER_USERNAME: ${{ secrets.OWNER_USERNAME }}
+          OWNER_PASSWORD: ${{ secrets.OWNER_PASSWORD }}
+        run: |
+          IMAGE="${{ env.REGISTRY }}/${{ github.repository }}:${{ github.sha }}"
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$SSH_KEY" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          ssh -i ~/.ssh/deploy_key -o StrictHostKeyChecking=accept-new "$SSH_USER@$SSH_HOST" bash -s <<EOF
+            set -e
+            cd /opt/github-spec-kit-demo/$TARGET
+            cat > .env <<ENV
+          IMAGE_NAME=${{ env.REGISTRY }}/${{ github.repository }}
+          IMAGE_TAG=${{ github.sha }}
+          DJANGO_SECRET_KEY=$DJANGO_SECRET_KEY
+          DJANGO_DEBUG=${{ env.DEBUG }}
+          DJANGO_ALLOWED_HOSTS=bookmarks-$TARGET.vittinanon.io
+          HOST_PORT=${{ env.PORT }}
+          OWNER_USERNAME=$OWNER_USERNAME
+          OWNER_PASSWORD=$OWNER_PASSWORD
+          ENV
+            docker compose pull
+            docker compose up -d --remove-orphans
+          EOF
+
+  deploy-uat:
+    name: Deploy (uat) — requires approval
+    needs: deploy-dev
+    environment: uat
+    runs-on: ubuntu-latest
+    env:
+      TARGET: uat
+      PORT: 8012
+      DEBUG: "false"
+    steps:
+      - name: Deploy over SSH
+        env:
+          SSH_HOST: ${{ secrets.SSH_HOST }}
+          SSH_USER: ${{ secrets.SSH_USER }}
+          SSH_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
+          DJANGO_SECRET_KEY: ${{ secrets.DJANGO_SECRET_KEY }}
+          OWNER_USERNAME: ${{ secrets.OWNER_USERNAME }}
+          OWNER_PASSWORD: ${{ secrets.OWNER_PASSWORD }}
+        run: |
+          IMAGE="${{ env.REGISTRY }}/${{ github.repository }}:${{ github.sha }}"
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$SSH_KEY" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          ssh -i ~/.ssh/deploy_key -o StrictHostKeyChecking=accept-new "$SSH_USER@$SSH_HOST" bash -s <<EOF
+            set -e
+            cd /opt/github-spec-kit-demo/$TARGET
+            cat > .env <<ENV
+          IMAGE_NAME=${{ env.REGISTRY }}/${{ github.repository }}
+          IMAGE_TAG=${{ github.sha }}
+          DJANGO_SECRET_KEY=$DJANGO_SECRET_KEY
+          DJANGO_DEBUG=${{ env.DEBUG }}
+          DJANGO_ALLOWED_HOSTS=bookmarks-$TARGET.vittinanon.io
+          HOST_PORT=${{ env.PORT }}
+          OWNER_USERNAME=$OWNER_USERNAME
+          OWNER_PASSWORD=$OWNER_PASSWORD
+          ENV
+            docker compose pull
+            docker compose up -d --remove-orphans
+          EOF
+
+  deploy-prod:
+    name: Deploy (production) — requires approval
+    needs: deploy-uat
+    environment: production
+    runs-on: ubuntu-latest
+    env:
+      TARGET: prod
+      PORT: 8013
+      DEBUG: "false"
+    steps:
+      - name: Deploy over SSH
+        env:
+          SSH_HOST: ${{ secrets.SSH_HOST }}
+          SSH_USER: ${{ secrets.SSH_USER }}
+          SSH_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
+          DJANGO_SECRET_KEY: ${{ secrets.DJANGO_SECRET_KEY }}
+          OWNER_USERNAME: ${{ secrets.OWNER_USERNAME }}
+          OWNER_PASSWORD: ${{ secrets.OWNER_PASSWORD }}
+        run: |
+          IMAGE="${{ env.REGISTRY }}/${{ github.repository }}:${{ github.sha }}"
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$SSH_KEY" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          ssh -i ~/.ssh/deploy_key -o StrictHostKeyChecking=accept-new "$SSH_USER@$SSH_HOST" bash -s <<EOF
+            set -e
+            cd /opt/github-spec-kit-demo/$TARGET
+            cat > .env <<ENV
+          IMAGE_NAME=${{ env.REGISTRY }}/${{ github.repository }}
+          IMAGE_TAG=${{ github.sha }}
+          DJANGO_SECRET_KEY=$DJANGO_SECRET_KEY
+          DJANGO_DEBUG=${{ env.DEBUG }}
+          DJANGO_ALLOWED_HOSTS=bookmarks-$TARGET.vittinanon.io
+          HOST_PORT=${{ env.PORT }}
+          OWNER_USERNAME=$OWNER_USERNAME
+          OWNER_PASSWORD=$OWNER_PASSWORD
+          ENV
+            docker compose pull
+            docker compose up -d --remove-orphans
+          EOF
