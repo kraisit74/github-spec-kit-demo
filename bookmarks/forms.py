@@ -1,12 +1,12 @@
 from django import forms
 
-from .models import Bookmark, Collection
-
 
 class AddBookmarkForm(forms.Form):
     url = forms.URLField(
         max_length=2048,
-        widget=forms.URLInput(attrs={"placeholder": "https://example.com/article", "autofocus": True}),
+        widget=forms.URLInput(
+            attrs={"placeholder": "https://example.com/article", "autofocus": True}
+        ),
     )
     tags = forms.CharField(
         max_length=512,
@@ -31,6 +31,6 @@ class AddBookmarkForm(forms.Form):
 
 
 class EditBookmarkForm(AddBookmarkForm):
-    """Same fields as add, used for the edit view (tags/collection only — URL is immutable after create)."""
+    """Edit view variant: tags/collection only — URL is immutable after create."""
 
     url = forms.URLField(disabled=True, required=False)

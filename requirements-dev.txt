@@ -1,0 +1,9 @@
+# Tooling used only by the CI pipeline / local dev — never shipped in the
+# production image. Kept separate from requirements.txt so the container
+# scan (Trivy) and SBOM only reflect what actually runs in prod.
+flake8==7.1.1
+black==24.10.0
+pytest==8.3.4
+pytest-django==4.9.0
+bandit==1.8.0
+pip-audit==2.7.3

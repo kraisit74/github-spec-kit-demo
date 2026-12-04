@@ -14,7 +14,10 @@ import requests
 from bs4 import BeautifulSoup
 
 DEFAULT_TIMEOUT = 3
-USER_AGENT = "Mozilla/5.0 (compatible; BookmarksManagerBot/1.0; +https://github.com/kraisit74/github-spec-kit-demo)"
+USER_AGENT = (
+    "Mozilla/5.0 (compatible; BookmarksManagerBot/1.0; "
+    "+https://github.com/kraisit74/github-spec-kit-demo)"
+)
 
 
 def fetch_metadata(url: str, timeout: int = DEFAULT_TIMEOUT):

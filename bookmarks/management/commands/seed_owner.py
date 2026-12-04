@@ -14,7 +14,9 @@ from django.core.management.base import BaseCommand
 
 
 class Command(BaseCommand):
-    help = "Create the single owner superuser account from OWNER_USERNAME/OWNER_PASSWORD env vars if missing."
+    help = (
+        "Create the single owner superuser from OWNER_USERNAME/OWNER_PASSWORD env vars, if missing."
+    )
 
     def handle(self, *args, **options):
         username = os.environ.get("OWNER_USERNAME")
@@ -22,7 +24,9 @@ class Command(BaseCommand):
         email = os.environ.get("OWNER_EMAIL", "")
 
         if not username or not password:
-            self.stdout.write(self.style.WARNING("OWNER_USERNAME/OWNER_PASSWORD not set — skipping seed."))
+            self.stdout.write(
+                self.style.WARNING("OWNER_USERNAME/OWNER_PASSWORD not set — skipping seed.")
+            )
             return
 
         User = get_user_model()

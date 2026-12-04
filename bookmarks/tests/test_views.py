@@ -4,7 +4,7 @@ import pytest
 from django.contrib.auth import get_user_model
 from django.urls import reverse
 
-from bookmarks.models import Bookmark, Collection, Tag
+from bookmarks.models import Bookmark, Tag
 
 User = get_user_model()
 
@@ -32,7 +32,9 @@ def test_add_bookmark_requires_login(client):
 @pytest.mark.django_db
 def test_add_valid_url_creates_unread_bookmark(client_logged_in):
     with patch("bookmarks.views.fetch_metadata", return_value=(None, None, None)):
-        resp = client_logged_in.post(reverse("add_bookmark"), {"url": "https://example.com/article"})
+        resp = client_logged_in.post(
+            reverse("add_bookmark"), {"url": "https://example.com/article"}
+        )
     assert resp.status_code == 302
     b = Bookmark.objects.get()
     assert b.is_read is False
@@ -50,7 +52,9 @@ def test_add_invalid_url_rejected_inline(client_logged_in):
 @pytest.mark.django_db
 def test_add_bookmark_saved_even_when_metadata_fetch_fails(client_logged_in):
     with patch("bookmarks.views.fetch_metadata", return_value=(None, None, None)):
-        resp = client_logged_in.post(reverse("add_bookmark"), {"url": "https://unreachable.example/x"})
+        resp = client_logged_in.post(
+            reverse("add_bookmark"), {"url": "https://unreachable.example/x"}
+        )
     assert resp.status_code == 302
     b = Bookmark.objects.get()
     assert b.display_title == "https://unreachable.example/x"
@@ -73,7 +77,11 @@ def test_add_bookmark_with_tags_and_collection(client_logged_in):
     with patch("bookmarks.views.fetch_metadata", return_value=(None, None, None)):
         client_logged_in.post(
             reverse("add_bookmark"),
-            {"url": "https://example.com/work", "tags": "work, python", "collection_name": "Reading"},
+            {
+                "url": "https://example.com/work",
+                "tags": "work, python",
+                "collection_name": "Reading",
+            },
         )
     b = Bookmark.objects.get()
     assert set(b.tags.values_list("name", flat=True)) == {"work", "python"}
@@ -84,15 +92,20 @@ def test_add_bookmark_with_tags_and_collection(client_logged_in):
 def test_filter_by_tag_and_collection(client_logged_in):
     with patch("bookmarks.views.fetch_metadata", return_value=(None, None, None)):
         client_logged_in.post(
-            reverse("add_bookmark"), {"url": "https://a.example/1", "tags": "work", "collection_name": "Reading"}
+            reverse("add_bookmark"),
+            {"url": "https://a.example/1", "tags": "work", "collection_name": "Reading"},
         )
-        client_logged_in.post(reverse("add_bookmark"), {"url": "https://a.example/2", "tags": "personal"})
+        client_logged_in.post(
+            reverse("add_bookmark"), {"url": "https://a.example/2", "tags": "personal"}
+        )
 
     resp = client_logged_in.get(reverse("bookmark_list"), {"filter": "all", "tag": "work"})
     assert len(resp.context["bookmarks"]) == 1
     assert resp.context["bookmarks"][0].url == "https://a.example/1"
 
-    resp = client_logged_in.get(reverse("bookmark_list"), {"filter": "all", "collection": "Reading"})
+    resp = client_logged_in.get(
+        reverse("bookmark_list"), {"filter": "all", "collection": "Reading"}
+    )
     assert len(resp.context["bookmarks"]) == 1
 
 
@@ -154,7 +167,7 @@ def test_delete_requires_post_confirmation(client_logged_in):
 @pytest.mark.django_db
 def test_search_matches_title_description_url(client_logged_in):
     b1 = Bookmark.objects.create(url="https://example.com/x", title="Django tips")
-    b2 = Bookmark.objects.create(url="https://example.com/y", title="Cooking recipes")
+    Bookmark.objects.create(url="https://example.com/y", title="Cooking recipes")
 
     resp = client_logged_in.get(reverse("bookmark_list"), {"filter": "all", "q": "django"})
     assert list(resp.context["bookmarks"]) == [b1]
@@ -164,9 +177,11 @@ def test_search_matches_title_description_url(client_logged_in):
 def test_search_combined_with_tag_filter(client_logged_in):
     b1 = Bookmark.objects.create(url="https://example.com/x", title="Django tips")
     b1.tags.add(Tag.objects.create(name="work"))
-    b2 = Bookmark.objects.create(url="https://example.com/y", title="Django recipes")
+    Bookmark.objects.create(url="https://example.com/y", title="Django recipes")
 
-    resp = client_logged_in.get(reverse("bookmark_list"), {"filter": "all", "q": "django", "tag": "work"})
+    resp = client_logged_in.get(
+        reverse("bookmark_list"), {"filter": "all", "q": "django", "tag": "work"}
+    )
     assert list(resp.context["bookmarks"]) == [b1]
 
 
