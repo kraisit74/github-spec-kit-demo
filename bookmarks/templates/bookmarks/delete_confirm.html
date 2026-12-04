@@ -1,0 +1,12 @@
+{% extends "bookmarks/base.html" %}
+{% block title %}Delete bookmark{% endblock %}
+{% block content %}
+<div class="card">
+    <p>Permanently delete <strong>{{ bookmark.display_title }}</strong>? This cannot be undone (use Archive instead to keep it retrievable).</p>
+    <form method="post">
+        {% csrf_token %}
+        <button class="btn" type="submit" style="color:#b91c1c;">Yes, delete permanently</button>
+        <a class="btn" href="{% url 'bookmark_detail' bookmark.pk %}">Cancel</a>
+    </form>
+</div>
+{% endblock %}

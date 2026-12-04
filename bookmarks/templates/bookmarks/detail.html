@@ -1,0 +1,15 @@
+{% extends "bookmarks/base.html" %}
+{% block title %}{{ bookmark.display_title }}{% endblock %}
+{% block content %}
+<div class="card">
+    <p class="bookmark-title"><a href="{{ bookmark.url }}" target="_blank" rel="noopener">{{ bookmark.display_title }}</a></p>
+    <p class="bookmark-meta">{{ bookmark.url }} · saved {{ bookmark.created_at|date:"Y-m-d H:i" }}</p>
+    {% if bookmark.description %}<p class="bookmark-desc">{{ bookmark.description }}</p>{% endif %}
+    {% for tag in bookmark.tags.all %}<span class="chip">#{{ tag.name }}</span>{% endfor %}
+    {% if bookmark.collection %}<p class="bookmark-meta">📁 {{ bookmark.collection.name }}</p>{% endif %}
+    <div class="actions" style="margin-top:14px;">
+        <a class="btn" href="{% url 'bookmark_list' %}">Back to list</a>
+        <a class="btn" href="{% url 'delete_bookmark' bookmark.pk %}" style="color:#b91c1c;">Delete</a>
+    </div>
+</div>
+{% endblock %}

@@ -1,0 +1,17 @@
+{% extends "bookmarks/base.html" %}
+{% block title %}Add bookmark{% endblock %}
+{% block content %}
+<div class="card">
+    <h2>Add a bookmark</h2>
+    <form method="post">
+        {% csrf_token %}
+        {% for field in form %}
+            <label for="{{ field.id_for_label }}">{{ field.label }}</label>
+            {{ field }}
+            {% if field.help_text %}<div class="bookmark-meta">{{ field.help_text }}</div>{% endif %}
+            {% for error in field.errors %}<div class="bookmark-meta" style="color:#b91c1c;">{{ error }}</div>{% endfor %}
+        {% endfor %}
+        <button class="btn btn-primary" type="submit">Save bookmark</button>
+    </form>
+</div>
+{% endblock %}
