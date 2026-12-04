@@ -272,6 +272,7 @@ jobs:
           DJANGO_DEBUG=${{ env.DEBUG }}
           DJANGO_ALLOWED_HOSTS=bookmarks-$TARGET.vittinanon.io
           HOST_PORT=${{ env.PORT }}
+          COMPOSE_PROJECT_NAME=bookmarks-$TARGET
           OWNER_USERNAME=$OWNER_USERNAME
           OWNER_PASSWORD=$OWNER_PASSWORD
           ENV
@@ -312,6 +313,7 @@ jobs:
           DJANGO_DEBUG=${{ env.DEBUG }}
           DJANGO_ALLOWED_HOSTS=bookmarks-$TARGET.vittinanon.io
           HOST_PORT=${{ env.PORT }}
+          COMPOSE_PROJECT_NAME=bookmarks-$TARGET
           OWNER_USERNAME=$OWNER_USERNAME
           OWNER_PASSWORD=$OWNER_PASSWORD
           ENV
@@ -352,6 +354,7 @@ jobs:
           DJANGO_DEBUG=${{ env.DEBUG }}
           DJANGO_ALLOWED_HOSTS=bookmarks-$TARGET.vittinanon.io
           HOST_PORT=${{ env.PORT }}
+          COMPOSE_PROJECT_NAME=bookmarks-$TARGET
           OWNER_USERNAME=$OWNER_USERNAME
           OWNER_PASSWORD=$OWNER_PASSWORD
           ENV
